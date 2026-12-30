@@ -20,7 +20,7 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { api } from '../api.js'
+import { api, downloadNoteAsMarkdown } from '../api.js'
 import MarkdownRenderer from './MarkdownRenderer.jsx'
 
 export default function NotesWorkspaceView({
@@ -363,14 +363,14 @@ export default function NotesWorkspaceView({
                   <Sparkles size={13} /> {generatingQuiz ? 'Generating…' : 'Quiz'}
                 </button>
 
-                <a
+                <button
+                  type="button"
                   className="btn btn-sm btn-secondary"
-                  href={`/api/notes/${activeNote.id}/export`}
-                  style={{ textDecoration: 'none' }}
+                  onClick={() => downloadNoteAsMarkdown({ ...activeNote, title, content })}
                   title="Download Markdown file"
                 >
                   <Download size={13} /> .md
-                </a>
+                </button>
 
                 <button type="button" className="btn btn-icon btn-danger-ghost" onClick={handleDeleteNote} title="Delete note">
                   <Trash2 size={15} />

@@ -10,7 +10,7 @@ import {
   Search,
   X,
 } from 'lucide-react'
-import { api } from './api.js'
+import { api, getStorageMode } from './api.js'
 import DocumentReaderView from './components/DocumentReaderView.jsx'
 import GlobalSearchModal from './components/GlobalSearchModal.jsx'
 import LibraryView from './components/LibraryView.jsx'
@@ -219,7 +219,9 @@ export default function App() {
 
           <div className="sidebar-footer">
             <div style={{ fontSize: 12, color: 'var(--ink-muted)', padding: '0 8px', lineHeight: 1.5 }}>
-              Local SQLite &amp; media storage active. All uploaded videos, documents, notes, and quiz scores persist automatically.
+              {getStorageMode() === 'browser'
+                ? 'Browser IndexedDB & local storage active. Videos, documents, notes, and quizzes run offline in your browser.'
+                : 'Local SQLite & media storage active. All uploaded videos, documents, notes, and quiz scores persist automatically.'}
             </div>
           </div>
         </aside>

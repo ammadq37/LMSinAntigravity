@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Check, Clock, Download, Eye, PenLine, Plus, Sparkles } from 'lucide-react'
-import { api, formatTime } from '../api.js'
+import { api, downloadNoteAsMarkdown, formatTime } from '../api.js'
 import MarkdownRenderer from './MarkdownRenderer.jsx'
 
 export default function SideNotesDrawer({
@@ -251,14 +251,14 @@ export default function SideNotesDrawer({
             </button>
           )}
           {activeNote && (
-            <a
+            <button
+              type="button"
               className="btn btn-sm btn-ghost"
-              href={`/api/notes/${activeNote.id}/export`}
-              style={{ textDecoration: 'none' }}
+              onClick={() => downloadNoteAsMarkdown({ ...activeNote, title, content })}
               title="Export note as Markdown"
             >
               <Download size={13} /> .md
-            </a>
+            </button>
           )}
         </div>
       </div>

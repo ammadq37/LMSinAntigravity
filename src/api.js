@@ -1,14 +1,43 @@
+import { localEngine } from './localEngine.js'
+
+let backendModePromise = null
+let detectedMode = 'detecting'
+
+export function getStorageMode() {
+  return detectedMode
+}
+
+async function isServerBackendAvailable() {
+  if (!backendModePromise) {
+    backendModePromise = (async () => {
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 1400)
+        const res = await fetch('/api/health', { signal: controller.signal })
+        clearTimeout(timer)
+        const ct = res.headers.get('content-type') || ''
+        if (res.ok && ct.includes('application/json')) {
+          const data = await res.json()
+          if (data?.status === 'ok') {
+            detectedMode = 'server'
+            return true
+          }
+        }
+      } catch {
+        // No Express backend available (e.g. GitHub Pages static deployment)
+      }
+      detectedMode = 'browser'
+      return false
+    })()
+  }
+  return backendModePromise
+}
+
 async function request(url, options = {}) {
   const res = await fetch(url, options)
   const contentType = res.headers.get('content-type') || ''
-  const isJson = contentType.includes('application/json')
-  if (!isJson) {
-    if (!res.ok) {
-      throw new Error(`API request failed (${res.status}). Make sure the backend server is running.`)
-    }
-    throw new Error(
-      'Backend API is not reachable (received HTML instead of JSON). Run "npm run dev" so both the API and frontend run together.'
-    )
+  if (!contentType.includes('application/json')) {
+    throw new Error(`API returned non-JSON response (${res.status})`)
   }
   const data = await res.json()
   if (!res.ok) {
@@ -17,111 +46,207 @@ async function request(url, options = {}) {
   return data
 }
 
+async function callWithFallback(serverFn, localFn) {
+  const hasServer = await isServerBackendAvailable()
+  if (hasServer) return serverFn()
+  return localFn()
+}
+
 export const api = {
-  getOverview: () => request('/api/overview'),
-  search: (q) => request(`/api/search?q=${encodeURIComponent(q)}`),
+  getOverview: () => callWithFallback(() => request('/api/overview'), () => localEngine.getOverview()),
+  search: (q) => callWithFallback(() => request(`/api/search?q=${encodeURIComponent(q)}`), () => localEngine.search(q)),
 
   // Courses
-  getCourses: () => request('/api/courses'),
+  getCourses: () => callWithFallback(() => request('/api/courses'), () => localEngine.getCourses()),
   createCourse: (body) =>
-    request('/api/courses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }),
-  deleteCourse: (id) => request(`/api/courses/${id}`, { method: 'DELETE' }),
+    callWithFallback(
+      () =>
+        request('/api/courses', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      () => localEngine.createCourse(body)
+    ),
+  deleteCourse: (id) =>
+    callWithFallback(() => request(`/api/courses/${id}`, { method: 'DELETE' }), () => localEngine.deleteCourse(id)),
 
   // Videos
-  getVideos: (courseId) => request(courseId ? `/api/videos?courseId=${encodeURIComponent(courseId)}` : '/api/videos'),
-  getVideo: (id) => request(`/api/videos/${id}`),
-  uploadVideo: (formData) => request('/api/videos/upload', { method: 'POST', body: formData }),
+  getVideos: (courseId) =>
+    callWithFallback(
+      () => request(courseId ? `/api/videos?courseId=${encodeURIComponent(courseId)}` : '/api/videos'),
+      () => localEngine.getVideos(courseId)
+    ),
+  getVideo: (id) => callWithFallback(() => request(`/api/videos/${id}`), () => localEngine.getVideo(id)),
+  uploadVideo: (formData) =>
+    callWithFallback(
+      () => request('/api/videos/upload', { method: 'POST', body: formData }),
+      () => localEngine.uploadVideo(formData)
+    ),
   uploadSubtitles: (videoId, formData) =>
-    request(`/api/videos/${videoId}/subtitles`, { method: 'POST', body: formData }),
+    callWithFallback(
+      () => request(`/api/videos/${videoId}/subtitles`, { method: 'POST', body: formData }),
+      () => localEngine.uploadSubtitles(videoId, formData)
+    ),
   saveVideoThumbnail: (videoId, payload) =>
-    request(`/api/videos/${videoId}/thumbnail`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+    callWithFallback(
+      () =>
+        request(`/api/videos/${videoId}/thumbnail`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.saveVideoThumbnail(videoId, payload)
+    ),
   captureVideoFrame: (videoId, dataUrl) =>
-    request(`/api/videos/${videoId}/capture`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataUrl }),
-    }),
+    callWithFallback(
+      () =>
+        request(`/api/videos/${videoId}/capture`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl }),
+        }),
+      () => localEngine.captureVideoFrame(videoId, dataUrl)
+    ),
   updateVideo: (id, payload) =>
-    request(`/api/videos/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
-  deleteVideo: (id) => request(`/api/videos/${id}`, { method: 'DELETE' }),
+    callWithFallback(
+      () =>
+        request(`/api/videos/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.updateVideo(id, payload)
+    ),
+  deleteVideo: (id) =>
+    callWithFallback(() => request(`/api/videos/${id}`, { method: 'DELETE' }), () => localEngine.deleteVideo(id)),
 
   // Documents
   getDocuments: (courseId) =>
-    request(courseId ? `/api/documents?courseId=${encodeURIComponent(courseId)}` : '/api/documents'),
-  getDocument: (id) => request(`/api/documents/${id}`),
-  uploadDocument: (formData) => request('/api/documents/upload', { method: 'POST', body: formData }),
+    callWithFallback(
+      () => request(courseId ? `/api/documents?courseId=${encodeURIComponent(courseId)}` : '/api/documents'),
+      () => localEngine.getDocuments(courseId)
+    ),
+  getDocument: (id) => callWithFallback(() => request(`/api/documents/${id}`), () => localEngine.getDocument(id)),
+  uploadDocument: (formData) =>
+    callWithFallback(
+      () => request('/api/documents/upload', { method: 'POST', body: formData }),
+      () => localEngine.uploadDocument(formData)
+    ),
   updateDocument: (id, payload) =>
-    request(`/api/documents/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
-  deleteDocument: (id) => request(`/api/documents/${id}`, { method: 'DELETE' }),
+    callWithFallback(
+      () =>
+        request(`/api/documents/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.updateDocument(id, payload)
+    ),
+  deleteDocument: (id) =>
+    callWithFallback(() => request(`/api/documents/${id}`, { method: 'DELETE' }), () => localEngine.deleteDocument(id)),
 
   // Notes
-  getNotes: (params = {}) => {
-    const qs = new URLSearchParams()
-    Object.entries(params).forEach(([k, v]) => {
-      if (v) qs.set(k, v)
-    })
-    const suffix = qs.toString() ? `?${qs.toString()}` : ''
-    return request(`/api/notes${suffix}`)
-  },
+  getNotes: (params = {}) =>
+    callWithFallback(
+      () => {
+        const qs = new URLSearchParams()
+        Object.entries(params).forEach(([k, v]) => {
+          if (v) qs.set(k, v)
+        })
+        const suffix = qs.toString() ? `?${qs.toString()}` : ''
+        return request(`/api/notes${suffix}`)
+      },
+      () => localEngine.getNotes(params)
+    ),
   createNote: (payload) =>
-    request('/api/notes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+    callWithFallback(
+      () =>
+        request('/api/notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.createNote(payload)
+    ),
   updateNote: (id, payload) =>
-    request(`/api/notes/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
-  deleteNote: (id) => request(`/api/notes/${id}`, { method: 'DELETE' }),
+    callWithFallback(
+      () =>
+        request(`/api/notes/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.updateNote(id, payload)
+    ),
+  deleteNote: (id) =>
+    callWithFallback(() => request(`/api/notes/${id}`, { method: 'DELETE' }), () => localEngine.deleteNote(id)),
 
   // Quizzes
   getQuizzes: (courseId) =>
-    request(courseId ? `/api/quizzes?courseId=${encodeURIComponent(courseId)}` : '/api/quizzes'),
-  getQuiz: (id) => request(`/api/quizzes/${id}`),
+    callWithFallback(
+      () => request(courseId ? `/api/quizzes?courseId=${encodeURIComponent(courseId)}` : '/api/quizzes'),
+      () => localEngine.getQuizzes(courseId)
+    ),
+  getQuiz: (id) => callWithFallback(() => request(`/api/quizzes/${id}`), () => localEngine.getQuiz(id)),
   createQuiz: (payload) =>
-    request('/api/quizzes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+    callWithFallback(
+      () =>
+        request('/api/quizzes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.createQuiz(payload)
+    ),
   generateQuiz: (payload) =>
-    request('/api/quizzes/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+    callWithFallback(
+      () =>
+        request('/api/quizzes/generate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.generateQuiz(payload)
+    ),
   updateQuiz: (id, payload) =>
-    request(`/api/quizzes/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+    callWithFallback(
+      () =>
+        request(`/api/quizzes/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.updateQuiz(id, payload)
+    ),
   submitQuizAttempt: (quizId, payload) =>
-    request(`/api/quizzes/${quizId}/attempts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
-  deleteQuiz: (id) => request(`/api/quizzes/${id}`, { method: 'DELETE' }),
+    callWithFallback(
+      () =>
+        request(`/api/quizzes/${quizId}/attempts`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }),
+      () => localEngine.submitQuizAttempt(quizId, payload)
+    ),
+  deleteQuiz: (id) =>
+    callWithFallback(() => request(`/api/quizzes/${id}`, { method: 'DELETE' }), () => localEngine.deleteQuiz(id)),
+}
+
+export function downloadNoteAsMarkdown(note) {
+  if (!note) return
+  const tags = Array.isArray(note.tags) ? note.tags : []
+  const slug = (note.title || 'note').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50) || 'note'
+  const md = `# ${note.title}\n\n${tags.length ? `Tags: ${tags.map((t) => `#${t}`).join(' ')}\n\n` : ''}${note.content || ''}\n`
+  const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `${slug}.md`
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
 }
 
 export function formatTime(seconds = 0) {
