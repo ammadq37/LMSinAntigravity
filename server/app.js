@@ -84,7 +84,7 @@ function formatNoteRow(row) {
   }
 }
 
-export function createApp({ dbPath, uploadDir } = {}) {
+export async function createApp({ dbPath, uploadDir, forceSqlJs = false } = {}) {
   const resolvedUploadDir = uploadDir || path.resolve(process.cwd(), 'uploads')
   const videosDir = path.join(resolvedUploadDir, 'videos')
   const docsDir = path.join(resolvedUploadDir, 'documents')
@@ -95,7 +95,7 @@ export function createApp({ dbPath, uploadDir } = {}) {
     fs.mkdirSync(dir, { recursive: true })
   }
 
-  const db = createDatabase(dbPath)
+  const db = await createDatabase(dbPath, { forceSqlJs })
   const app = express()
 
   app.use(cors())
@@ -1011,12 +1011,27 @@ export function createApp({ dbPath, uploadDir } = {}) {
     res.json({ deleted: true, id: existing.id })
   })
 
-  // Serve production Vite build when present
+  // Serve production Vite build when present, otherwise show helpful dev instructions
   const distDir = path.resolve(process.cwd(), 'dist')
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir))
     app.get(/^(?!\/api|\/uploads).*/, (_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'))
+    })
+  } else {
+    app.get('/', (_req, res) => {
+      res.status(200).type('html').send(`<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Athenaeum LMS API</title></head>
+  <body style="font-family: system-ui, sans-serif; max-width: 560px; margin: 64px auto; padding: 0 20px; line-height: 1.6; color: #1a1917; background: #faf8f4;">
+    <h1>Athenaeum LMS API is running</h1>
+    <p>The frontend bundle (<code>dist/</code>) has not been built yet.</p>
+    <ul>
+      <li>For development, run <code>npm run dev</code> and open <a href="http://localhost:5173">http://localhost:5173</a>.</li>
+      <li>For single-port production mode, run <code>npm run build</code> and then <code>npm start</code>.</li>
+    </ul>
+  </body>
+</html>`)
     })
   }
 

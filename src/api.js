@@ -1,7 +1,16 @@
 async function request(url, options = {}) {
   const res = await fetch(url, options)
-  const isJson = (res.headers.get('content-type') || '').includes('application/json')
-  const data = isJson ? await res.json() : await res.text()
+  const contentType = res.headers.get('content-type') || ''
+  const isJson = contentType.includes('application/json')
+  if (!isJson) {
+    if (!res.ok) {
+      throw new Error(`API request failed (${res.status}). Make sure the backend server is running.`)
+    }
+    throw new Error(
+      'Backend API is not reachable (received HTML instead of JSON). Run "npm run dev" so both the API and frontend run together.'
+    )
+  }
+  const data = await res.json()
   if (!res.ok) {
     throw new Error(data?.error || `Request failed (${res.status})`)
   }

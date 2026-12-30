@@ -18,7 +18,7 @@ describe('Athenaeum LMS API & Processing Pipeline', () => {
 
   before(async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lms-test-'))
-    const { app } = createApp({
+    const { app } = await createApp({
       dbPath: path.join(tmpDir, 'test.db'),
       uploadDir: path.join(tmpDir, 'uploads'),
     })
@@ -179,5 +179,32 @@ describe('Athenaeum LMS API & Processing Pipeline', () => {
     const searchRes = await (await fetch(`${baseUrl}/api/search?q=Self-Attention`)).json()
     assert.ok(searchRes.documents.length >= 1)
     assert.ok(searchRes.notes.length >= 1)
+  })
+
+  it('works cleanly with the portable sql.js SQLite fallback for Node 18/20', async () => {
+    const fallbackDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lms-sqljs-'))
+    const { app } = await createApp({
+      dbPath: path.join(fallbackDir, 'fallback.db'),
+      uploadDir: path.join(fallbackDir, 'uploads'),
+      forceSqlJs: true,
+    })
+    const fbServer = await new Promise((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s))
+    })
+    try {
+      const fbUrl = `http://127.0.0.1:${fbServer.address().port}`
+      const createRes = await fetch(`${fbUrl}/api/courses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Portable DB Course', category: 'CS' }),
+      })
+      assert.equal(createRes.status, 201)
+      const list = await (await fetch(`${fbUrl}/api/courses`)).json()
+      assert.equal(list.length, 1)
+      assert.equal(list[0].title, 'Portable DB Course')
+    } finally {
+      await new Promise((resolve) => fbServer.close(resolve))
+      fs.rmSync(fallbackDir, { recursive: true, force: true })
+    }
   })
 })

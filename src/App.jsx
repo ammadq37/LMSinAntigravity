@@ -26,6 +26,7 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [toast, setToast] = useState('')
+  const [apiError, setApiError] = useState('')
 
   // Deep-link payloads between modules
   const [deepLink, setDeepLink] = useState({
@@ -49,12 +50,17 @@ export default function App() {
 
   const refreshAll = useCallback(async () => {
     const [courseList, overviewData] = await Promise.all([api.getCourses(), api.getOverview()])
-    setCourses(courseList)
-    setOverview(overviewData)
+    setCourses(Array.isArray(courseList) ? courseList : [])
+    setOverview(overviewData && typeof overviewData === 'object' ? overviewData : null)
+    setApiError('')
   }, [])
 
   useEffect(() => {
-    refreshAll().catch((err) => notify(err.message))
+    refreshAll().catch((err) => {
+      const msg = err?.message || 'Could not connect to the LMS backend API.'
+      setApiError(msg)
+      notify(msg)
+    })
   }, [refreshAll, notify])
 
   // Global Cmd+K / Ctrl+K shortcut for search
@@ -219,6 +225,34 @@ export default function App() {
         </aside>
 
         <main className="main-workspace">
+          {apiError && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 16px',
+                marginBottom: 20,
+                borderRadius: 10,
+                background: 'var(--status-danger-soft)',
+                border: '1px solid rgba(196, 67, 50, 0.28)',
+                color: 'var(--status-danger)',
+                fontSize: 13.5,
+              }}
+            >
+              <span>{apiError}</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => refreshAll().catch((err) => setApiError(err.message))}
+              >
+                Retry Connection
+              </button>
+            </div>
+          )}
+
           {activeTab === 'library' && (
             <LibraryView
               courses={courses}

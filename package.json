@@ -4,11 +4,11 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -n API,WEB -c green,cyan \"node server/index.js\" \"vite\"",
+    "dev": "concurrently -n API,WEB -c green,cyan \"npm:server\" \"npm:client\"",
     "server": "node server/index.js",
     "client": "vite",
     "build": "vite build",
-    "start": "NODE_ENV=production node server/index.js",
+    "start": "node server/index.js",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "node --test server/__tests__/*.test.js"
@@ -22,7 +22,8 @@
     "multer": "^2.5.0",
     "pdf-parse": "^2.4.5",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "sql.js": "^1.17.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.4",

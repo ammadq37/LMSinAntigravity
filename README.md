@@ -26,7 +26,7 @@ A full-stack Learning Management System designed to process lecture video files,
 
 ## Getting Started
 
-Requires **Node.js 22+** (uses built-in `node:sqlite`, zero native compilation required).
+Requires **Node.js 18+** (uses built-in `node:sqlite` on Node 22.5+ and automatically falls back to portable WebAssembly `sql.js` on Node 18/20/21).
 
 ```bash
 # Install dependencies
